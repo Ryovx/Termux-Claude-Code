@@ -29,7 +29,7 @@
 #   Termux Claude Code Installer Script
 #   ─────────────────────────────────────────────────────────────────────
 #   Developed & Maintained by / Ryovx
-#   Version:      2.0.0
+#   Version:      2.1.0
 #   License:      GNU General Public License v3.0 or later
 #   Source:       Real Claude Code linux-arm64-musl binary from Anthropic
 #   musl source:  https://github.com/Ryovx/Musl-on-Termux (patched, MIT)
@@ -173,7 +173,7 @@
 set -Eeuo pipefail
 
 readonly SCRIPT_NAME="Termux Claude Code Installer Script"
-readonly SCRIPT_VERSION="2.0.0"
+readonly SCRIPT_VERSION="2.1.0"
 readonly SCRIPT_AUTHOR="Ryovx"
 
 readonly PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
@@ -207,9 +207,9 @@ readonly CLAUDE_UNINSTALL_PATH="$PREFIX/bin/claude-uninstall"
 # If the release is ever re-uploaded, update this constant and bump
 # SCRIPT_VERSION. Verification is mandatory — the installer refuses
 # to proceed on any mismatch.
-readonly MUSL_ZIP_URL="https://github.com/Ryovx/Musl-on-Termux/releases/download/v1.2.6-termux/musl-on-termux-aarch64.zip"
-readonly MUSL_ZIP_SHA256="e4f456187a54f6fbbcda31026354728262b5acfce11642eaca2df88722c9870b"
-readonly MUSL_ZIP_NAME="musl-on-termux-aarch64.zip"
+readonly MUSL_ZIP_URL="https://github.com/Ryovx/Musl-on-Termux/releases/download/v1.2.6-termux/musl-on-termux-aarch64-with-notices.zip"
+readonly MUSL_ZIP_SHA256="7b649b2489eca0b695249c6eafbf7d35dd343c1b7198ce07180e258f3224cded"
+readonly MUSL_ZIP_NAME="musl-on-termux-aarch64-with-notices.zip"
 
 readonly RC_MARKER_BEGIN="# >>> claude-termux self-heal >>>"
 readonly RC_MARKER_END="# <<< claude-termux self-heal <<<"
@@ -339,7 +339,10 @@ cleanup_previous() {
 install_musl_runtime() {
   local force="${1:-0}"
 
-  if [[ -x "$MUSL_LOADER" ]] && [[ "$force" != "1" ]]; then
+  # A runtime installed by an older release has no license files, so it is
+  # refreshed even when the loader is already present.
+  if [[ -x "$MUSL_LOADER" && "$force" != "1" &&
+        -s "$MUSL_RUNTIME_DIR/LICENSE" && -s "$MUSL_RUNTIME_DIR/COPYRIGHT" ]]; then
     log_ok "musl runtime already present ($MUSL_RUNTIME_DIR)"
     return 0
   fi
@@ -372,6 +375,8 @@ install_musl_runtime() {
   # ─── Validate extracted loader ────────────────────────────────────
   [[ -f "$MUSL_LOADER" ]] \
     || die "musl loader not found after extraction: $MUSL_LOADER"
+  [[ -s "$MUSL_RUNTIME_DIR/LICENSE" && -s "$MUSL_RUNTIME_DIR/COPYRIGHT" ]] \
+    || die "musl license files not found after extraction"
   chmod 0755 "$MUSL_LOADER"
   file "$MUSL_LOADER" 2>/dev/null | grep -q "ARM aarch64" \
     || die "musl loader is not a valid aarch64 ELF: $MUSL_LOADER"
@@ -460,6 +465,10 @@ install_claude_binary() {
   new_size="$(stat -c%s "$new_dir/claude" 2>/dev/null || echo 0)"
   [[ "$new_size" -gt 100000000 ]] \
     || { rm -rf -- "$new_dir"; die "New binary too small ($new_size bytes) — corrupt?"; }
+  # The vendor package ships its own license (package.json: "SEE LICENSE IN
+  # LICENSE.md"). Refuse to install a package that arrived without it.
+  [[ -s "$new_dir/LICENSE.md" ]] \
+    || { rm -rf -- "$new_dir"; die "Vendor package is missing LICENSE.md — refusing to install an unlicensed component"; }
 
   # ─── Atomic swap ──────────────────────────────────────────────────
   if [[ -d "$CLAUDE_PKG_DIR" ]]; then
